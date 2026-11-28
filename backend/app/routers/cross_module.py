@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.services import pipeline
+from app.services import pipeline, rerecord
 
 router = APIRouter(prefix="/api/cross", tags=["跨模块业务"])
 
@@ -24,6 +24,44 @@ class SetRefPayload(BaseModel):
 
     class Config:
         extra = "allow"
+
+
+class CorrectionPayload(BaseModel):
+    card_id: int
+    target_segment_id: int
+    correction_type: str
+    explanation: str
+    issuer: str = "手工艺师"
+    oral_only: bool = False
+
+
+class GrantTaskPayload(BaseModel):
+    correction_id: int
+    collector: str
+
+
+class CandidatePayload(BaseModel):
+    task_id: int
+    delivery_route: str
+    digitization_id: int | None = None
+    narration: str | None = None
+    playback_experience: str = ""
+
+
+class ReviewPayload(BaseModel):
+    candidate_id: int
+    approved: bool
+
+
+class CoursePayload(BaseModel):
+    card_id: int
+    course_name: str
+
+
+def _ensure(result: dict[str, Any]) -> dict[str, Any]:
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("message", "业务处理失败"))
+    return result
 
 
 # ── 批量引导 ──
@@ -183,3 +221,80 @@ def get_heritage_chain(skill_card_id: int | None = None, artisan_id: int | None 
 def get_overview_with_refs() -> dict[str, Any]:
     """返回带跨模块引用信息的总览。"""
     return pipeline.module_overview_with_refs()
+
+
+# ── 技艺复录业务流 ────────────────────────────────────────────────
+
+@router.get("/rerecord/overview")
+def get_rerecord_overview() -> dict[str, Any]:
+    """复录工作台看板。"""
+    return rerecord.rerecord_overview()
+
+
+@router.get("/rerecord/segments")
+def get_rerecord_segments(card_id: int | None = None, process_keyword: str | None = None) -> dict[str, Any]:
+    """在图谱筛出需复录的工序片段（可按工序文字如「收边」过滤）。"""
+    return rerecord.filter_rerecord_segments(card_id=card_id, process_keyword=process_keyword)
+
+
+@router.post("/rerecord/corrections")
+def post_correction(payload: CorrectionPayload) -> dict[str, Any]:
+    """手工艺师签发工序更正单（收边更正可只改口头说明表述）。"""
+    return _ensure(rerecord.issue_correction(
+        card_id=payload.card_id,
+        target_segment_id=payload.target_segment_id,
+        correction_type=payload.correction_type,
+        explanation=payload.explanation,
+        issuer=payload.issuer,
+        oral_only=payload.oral_only,
+    ))
+
+
+@router.post("/rerecord/tasks")
+def post_rerecord_task(payload: GrantTaskPayload) -> dict[str, Any]:
+    """凭工序更正单向采集员发放复录任务凭证。"""
+    return _ensure(rerecord.grant_rerecord_task(
+        correction_id=payload.correction_id, collector=payload.collector))
+
+
+@router.post("/rerecord/tasks/{task_id}/start")
+def post_start_task(task_id: int) -> dict[str, Any]:
+    """采集员领取凭证开始复录。"""
+    return _ensure(rerecord.start_rerecord_task(task_id))
+
+
+@router.post("/rerecord/candidates")
+def post_candidate(payload: CandidatePayload) -> dict[str, Any]:
+    """数字化采集凭凭证交付指定段落新片并继承其余可用片段。"""
+    return _ensure(rerecord.submit_candidate(
+        task_id=payload.task_id,
+        delivery_route=payload.delivery_route,
+        digitization_id=payload.digitization_id,
+        narration=payload.narration,
+        playback_experience=payload.playback_experience,
+    ))
+
+
+@router.post("/rerecord/candidates/review")
+def post_review_candidate(payload: ReviewPayload) -> dict[str, Any]:
+    """验收复录候选片。"""
+    return _ensure(rerecord.review_candidate(
+        candidate_id=payload.candidate_id, approved=payload.approved))
+
+
+@router.post("/rerecord/candidates/{candidate_id}/adopt")
+def post_adopt_candidate(candidate_id: int) -> dict[str, Any]:
+    """两份候选均验收后，采用实际入课的那一份。"""
+    return _ensure(rerecord.adopt_candidate(candidate_id))
+
+
+@router.post("/rerecord/courses")
+def post_course(payload: CoursePayload) -> dict[str, Any]:
+    """发布课程：只发放实际采用的候选，未验收新片不显示为替换。"""
+    return _ensure(rerecord.publish_course(card_id=payload.card_id, course_name=payload.course_name))
+
+
+@router.get("/rerecord/teaching-kit/{card_id}")
+def get_teaching_kit(card_id: int) -> dict[str, Any]:
+    """核对可领收边片、说明、起针编号与上期教材历史数据。"""
+    return _ensure(rerecord.verify_teaching_kit(card_id))

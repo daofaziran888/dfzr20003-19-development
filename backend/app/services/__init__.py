@@ -20,6 +20,11 @@ from app.services.publication import PublicationService
 from app.services.ip_right import IpRightService
 from app.services.evaluation import EvaluationService
 from app.services.emer_rescue import EmerRescueService
+from app.services.process_segment import ProcessSegmentService
+from app.services.process_correction import ProcessCorrectionService
+from app.services.rerecord_task import RerecordTaskService
+from app.services.rerecord_candidate import RerecordCandidateService
+from app.services.course_release import CourseReleaseService
 
 SERVICES: dict[str, BaseModuleService] = {
     "craft_category": CraftCategoryService(),
@@ -40,6 +45,11 @@ SERVICES: dict[str, BaseModuleService] = {
     "ip_right": IpRightService(),
     "evaluation": EvaluationService(),
     "emer_rescue": EmerRescueService(),
+    "process_segment": ProcessSegmentService(),
+    "process_correction": ProcessCorrectionService(),
+    "rerecord_task": RerecordTaskService(),
+    "rerecord_candidate": RerecordCandidateService(),
+    "course_release": CourseReleaseService(),
 }
 
 
